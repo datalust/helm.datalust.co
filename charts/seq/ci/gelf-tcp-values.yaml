@@ -1,0 +1,14 @@
+# GELF over TCP, checked end to end: with authentication off, the test can query Seq to
+# confirm that the event it sends arrives.
+firstRunNoAuthentication: true
+
+gelf:
+  enabled: true
+  apiKey: "ci-gelf-key"
+  service:
+    protocol: TCP
+
+tests:
+  api: true
+  sendEvents: true
+  checkFirstRunSettings: true

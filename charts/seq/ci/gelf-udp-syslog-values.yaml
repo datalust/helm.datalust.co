@@ -1,0 +1,17 @@
+# GELF over UDP and syslog side by side, checked end to end.
+# datalust/seq-input-syslog is only published for linux/amd64.
+firstRunNoAuthentication: true
+
+gelf:
+  enabled: true
+  service:
+    protocol: UDP
+
+syslog:
+  enabled: true
+  apiKey: "ci-syslog-key"
+
+tests:
+  api: true
+  sendEvents: true
+  checkFirstRunSettings: true

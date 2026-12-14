@@ -3,33 +3,84 @@ name: helm
 on:
   [push, pull_request]
 
+permissions:
+  contents: read
+
+env:
+  CT_VERSION: "3.15.0"
+  KIND_VERSION: "v0.33.0"
+
 jobs:
-  lint-test:
-    runs-on: ubuntu-latest
+  lint:
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Helm
-        uses: azure/setup-helm@v4.3.1
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
-          version: v3.4.0
-
-      - uses: actions/setup-python@v6.0.0
-        with:
-          python-version: '3.x'
-          check-latest: true
+          version: v4.3.3
 
       - name: Set up chart-testing
-        uses: helm/chart-testing-action@v2.8.0
+        uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510 # v2.9.0
+        with:
+          version: ${{ env.CT_VERSION }}
 
+      # Lints the chart once for each charts/*/ci/*-values.yaml file.
       - name: Lint
-        run: "ct lint --charts charts/seq --helm-lint-extra-args '--set firstRunNoAuthentication=true'"
+        run: ct lint --config ct.yaml
 
-      - name: Create Cluster
-        uses: helm/kind-action@v1.13.0
+  install:
+    name: install (helm ${{ matrix.helm }}, k8s ${{ matrix.k8s }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - helm: v4.3.3
+            k8s: v1.37.0
+            node-image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+          # The oldest Kubernetes version this kind release publishes a node image for.
+          - helm: v4.3.3
+            k8s: v1.34.11
+            node-image: kindest/node:v1.34.11@sha256:44e222ee2132dab25ff87301682f89eb82c7880ea3a1bf543bfe9708fd08d67d
+          # Helm 3 only warns about some invalid manifests that Helm 4 rejects.
+          - helm: v3.22.2
+            k8s: v1.37.0
+            node-image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Install
-        run: "ct install --charts charts/seq --helm-extra-set-args '--set firstRunAdminPassword=YourP@55word'"
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ matrix.helm }}
+
+      - name: Set up chart-testing
+        uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510 # v2.9.0
+        with:
+          version: ${{ env.CT_VERSION }}
+
+      - name: Create cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: ${{ env.KIND_VERSION }}
+          node_image: ${{ matrix.node-image }}
+
+      # Installs the chart once for each charts/*/ci/*-values.yaml file and runs `helm test`.
+      - name: Install and test
+        run: ct install --config ct.yaml
+
+      # Validates renders of every values case, including ones that can't be installed,
+      # against the cluster's API server.
+      - name: Check renders
+        if: ${{ !cancelled() }}
+        run: scripts/check-renders.sh

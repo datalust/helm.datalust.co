@@ -1,0 +1,3 @@
+firstRunAdminPassword: "ci-Passw0rd"
+persistence:
+  existingClaim: seq-data

@@ -1,0 +1,3 @@
+# The chart's defaults, plus the one value it requires. `helm test` runs in its default mode,
+# which only checks health and connectivity.
+firstRunAdminPassword: "ci-Passw0rd"
