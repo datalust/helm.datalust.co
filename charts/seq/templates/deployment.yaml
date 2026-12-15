@@ -26,23 +26,23 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
             - name: "ACCEPT_EULA"
-              value: "{{ .Values.acceptEULA }}"
+              value: {{ .Values.acceptEULA | quote }}
 {{- if .Values.baseURI }}
             - name: "SEQ_API_CANONICALURI"
-              value: "{{ .Values.baseURI }}"
+              value: {{ .Values.baseURI | quote }}
 {{- end }}
 {{- if .Values.listenURI }}
             - name: SEQ_API_LISTENURIS
-              value: "{{ .Values.listenURI }}"
+              value: {{ .Values.listenURI | quote }}
 {{- end }}
 {{- if .Values.firstRunAdminUsername }}
             - name: "SEQ_FIRSTRUN_ADMINUSERNAME"
-              value: "{{ .Values.firstRunAdminUsername }}"
+              value: {{ .Values.firstRunAdminUsername | quote }}
 {{- end }}
 {{- if or .Values.firstRunAdminPassword .Values.firstRunAdminPasswordSecret }}
             - name: "SEQ_FIRSTRUN_ADMINPASSWORD"
 {{- if .Values.firstRunAdminPassword }}
-              value: "{{ .Values.firstRunAdminPassword }}"
+              value: {{ .Values.firstRunAdminPassword | quote }}
 {{- else }}
               valueFrom:
                 secretKeyRef:
@@ -53,7 +53,7 @@ spec:
 {{- if or .Values.firstRunAdminPasswordHash .Values.firstRunAdminPasswordHashSecret }}
             - name: "SEQ_FIRSTRUN_ADMINPASSWORDHASH"
 {{- if .Values.firstRunAdminPasswordHash }}
-              value: "{{ .Values.firstRunAdminPasswordHash }}"
+              value: {{ .Values.firstRunAdminPasswordHash | quote }}
 {{- else }}
               valueFrom:
                 secretKeyRef:
@@ -63,7 +63,7 @@ spec:
 {{- end }}
 {{- if .Values.firstRunRequireAuthenticationForHttpIngestion }}
             - name: "SEQ_FIRSTRUN_REQUIREAUTHENTICATIONFORHTTPINGESTION"
-              value: "{{ .Values.firstRunRequireAuthenticationForHttpIngestion }}"
+              value: {{ .Values.firstRunRequireAuthenticationForHttpIngestion | quote }}
 {{- end }}
 {{- if .Values.firstRunNoAuthentication }}
             - name: "SEQ_FIRSTRUN_NOAUTHENTICATION"
@@ -126,12 +126,12 @@ spec:
           imagePullPolicy: {{ .Values.gelf.image.pullPolicy }}
           env:
             - name: "SEQ_ADDRESS"
-              value: "http://localhost:{{ .Values.ingestion.service.port }}"
+              value: "http://localhost:{{ .Values.ingestion.containerPort }}"
             - name: "SEQ_API_KEY"
               valueFrom:
                 secretKeyRef:
-                  name: "{{ default (printf "%s-apikeys" (include "seq.fullname" .)) .Values.gelf.existingApiKey.name }}"
-                  key: "{{ default "gelf-key" .Values.gelf.existingApiKey.key }}"
+                  name: {{ default (printf "%s-apikeys" (include "seq.fullname" .)) .Values.gelf.existingApiKey.name | quote }}
+                  key: {{ default "gelf-key" .Values.gelf.existingApiKey.key | quote }}
             - name: "GELF_ADDRESS"
               value: "{{ .Values.gelf.service.protocol | lower }}://0.0.0.0:12201"
             - name: "GELF_ENABLE_DIAGNOSTICS"
@@ -149,12 +149,12 @@ spec:
           imagePullPolicy: {{ .Values.syslog.image.pullPolicy }}
           env:
             - name: "SEQ_ADDRESS"
-              value: "http://localhost:{{ .Values.ingestion.service.port }}"
+              value: "http://localhost:{{ .Values.ingestion.containerPort }}"
             - name: "SEQ_API_KEY"
               valueFrom:
                 secretKeyRef:
-                  name: "{{- default (printf "%s-apikeys" (include "seq.fullname" .)) .Values.syslog.existingApiKey.name }}"
-                  key: "{{- default "syslog-key" .Values.syslog.existingApiKey.key }}"
+                  name: {{ default (printf "%s-apikeys" (include "seq.fullname" .)) .Values.syslog.existingApiKey.name | quote }}
+                  key: {{ default "syslog-key" .Values.syslog.existingApiKey.key | quote }}
             - name: "SYSLOG_ADDRESS"
               value: "{{ .Values.syslog.service.protocol | lower }}://0.0.0.0:514"
             - name: "SYSLOG_ENABLE_DIAGNOSTICS"

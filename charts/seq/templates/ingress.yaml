@@ -35,10 +35,10 @@ spec:
 {{- $uiPath := .Values.ui.ingress.path -}}
 {{- $uiPort := .Values.ui.service.port -}}
 {{- range .Values.ui.ingress.hosts }}
-    - host: {{ . }}
+    - host: {{ . | quote }}
       http:
         paths:
-          - path: {{ $uiPath }}
+          - path: {{ $uiPath | quote }}
             pathType: Prefix
             backend:
               service:
@@ -51,10 +51,10 @@ spec:
 {{- $ingestionPath := .Values.ingestion.ingress.path -}}
 {{- $ingestionPort := .Values.ingestion.service.port -}}
 {{- range .Values.ingestion.ingress.hosts }}
-    - host: {{ . }}
+    - host: {{ . | quote }}
       http:
         paths:
-          - path: {{ $ingestionPath }}
+          - path: {{ $ingestionPath | quote }}
             pathType: Prefix
             backend:
               service:

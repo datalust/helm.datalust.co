@@ -9,7 +9,7 @@ metadata:
     heritage: {{ .Release.Service }}
   name: {{ template "seq.fullname" . }}
 {{- with .Values.rbac.rules }}
-  rules:
-{{ toYaml . | indent 4 }}
+rules:
+{{ toYaml . | indent 2 }}
 {{- end }}
 {{- end }}

@@ -8,6 +8,12 @@ gelf:
   service:
     protocol: TCP
 
+# A Service port that differs from the container port, which the GELF sidecars must not
+# use to reach Seq inside the pod.
+ingestion:
+  service:
+    port: 15341
+
 tests:
   api: true
   sendEvents: true
