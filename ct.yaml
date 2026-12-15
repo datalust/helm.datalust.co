@@ -1,0 +1,10 @@
+# chart-testing configuration, used by CI and for local runs:
+#   ct lint --config ct.yaml
+#   ct install --config ct.yaml
+# Each charts/*/ci/*-values.yaml file is linted, installed and tested with `helm test`.
+chart-dirs:
+  - charts
+target-branch: main
+all: true
+check-version-increment: false
+helm-extra-args: --timeout 600s

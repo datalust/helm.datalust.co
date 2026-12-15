@@ -3,7 +3,7 @@
 kind: NetworkPolicy
 apiVersion: networking.k8s.io/v1
 metadata:
-  name: {{ template "seq.name" . }}
+  name: {{ template "seq.fullname" . }}
 {{- if .Values.networkPolicy.annotations }}
   annotations:
     {{- toYaml .Values.networkPolicy.annotations | nindent 4}}

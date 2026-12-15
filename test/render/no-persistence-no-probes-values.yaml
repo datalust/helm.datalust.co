@@ -1,0 +1,11 @@
+firstRunNoAuthentication: true
+persistence:
+  enabled: false
+livenessProbe:
+  enabled: false
+readinessProbe:
+  enabled: false
+startupProbe:
+  enabled: false
+tests:
+  enabled: false

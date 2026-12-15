@@ -1,0 +1,11 @@
+firstRunAdminPassword: "ci-Passw0rd"
+gelf:
+  enabled: true
+  existingApiKey:
+    name: seq-input-keys
+    key: gelf
+syslog:
+  enabled: true
+  existingApiKey:
+    name: seq-input-keys
+    key: syslog

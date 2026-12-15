@@ -1,0 +1,80 @@
+# Most of the optional resources and settings at once.
+fullnameOverride: "seq-kitchen-sink"
+firstRunAdminPassword: "ci-Passw0rd"
+baseURI: "https://seq.example.com/"
+
+service:
+  type: NodePort
+
+ui:
+  service:
+    nodePort: 30080
+  ingress:
+    enabled: true
+    path: /
+    hosts:
+      - seq.example.com
+
+ingestion:
+  ingress:
+    enabled: true
+    path: /ingest
+    hosts:
+      - ingest.seq.example.com
+
+ingress:
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+  labels:
+    ci: "true"
+  tls:
+    - secretName: seq-example-tls
+      hosts:
+        - seq.example.com
+
+networkPolicy:
+  enabled: true
+  annotations:
+    ci: "true"
+  labels:
+    ci: "true"
+
+serviceAccount:
+  create: true
+
+rbac:
+  create: true
+  rules:
+    - apiGroups: [""]
+      resources: ["pods"]
+      verbs: ["get", "list"]
+
+persistence:
+  enabled: true
+  storageClass: standard
+  subPath: seq
+  size: 1Gi
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+
+extraEnvs:
+  - name: SEQ_CI_MARKER
+    value: "kitchen-sink"
+
+extraVolumes:
+  - name: scratch
+    emptyDir: {}
+extraVolumeMounts:
+  - name: scratch
+    mountPath: /scratch
+
+tests:
+  api: true
+  sendEvents: true
+  checkFirstRunSettings: true

@@ -1,0 +1,13 @@
+# Custom admin credentials, with a password containing characters that need escaping in YAML
+# and JSON, and ingestion that requires an API key.
+firstRunAdminUsername: "ci-admin"
+firstRunAdminPassword: 'p@ss "word" \t$HOME #1'
+firstRunRequireAuthenticationForHttpIngestion: true
+
+persistence:
+  enabled: false
+
+tests:
+  api: true
+  sendEvents: true
+  checkFirstRunSettings: true

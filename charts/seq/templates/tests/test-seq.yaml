@@ -1,0 +1,230 @@
+{{- if .Values.tests.enabled }}
+{{- $strict := .Values.tests.checkFirstRunSettings }}
+{{- $api := .Values.tests.api }}
+{{- $sendEvents := .Values.tests.sendEvents }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ template "seq.fullname" . }}-test
+  labels:
+    app: {{ template "seq.name" . }}-test
+    chart: {{ template "seq.chart" . }}
+    release: {{ .Release.Name }}
+    heritage: {{ .Release.Service }}
+  annotations:
+    helm.sh/hook: test
+    # Keep the last test pod around so its logs can be read after a failure.
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    runAsGroup: 65534
+    seccompProfile:
+      type: RuntimeDefault
+{{- with .Values.imagePullSecrets }}
+  imagePullSecrets:
+{{ toYaml . | indent 4 }}
+{{- end }}
+{{- with .Values.nodeSelector }}
+  nodeSelector:
+{{ toYaml . | indent 4 }}
+{{- end }}
+{{- with .Values.tolerations }}
+  tolerations:
+{{ toYaml . | indent 4 }}
+{{- end }}
+  containers:
+    - name: test
+      image: "{{ .Values.tests.image.repository }}:{{ .Values.tests.image.tag }}"
+      imagePullPolicy: {{ .Values.tests.image.pullPolicy }}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+      env:
+        - name: SEQ_HOST
+          value: {{ include "seq.fullname" . | quote }}
+        - name: UI_PORT
+          value: {{ .Values.ui.service.port | quote }}
+        - name: INGESTION_PORT
+          value: {{ .Values.ingestion.service.port | quote }}
+        - name: CHECK_API
+          value: {{ if $api }}"true"{{ else }}"false"{{ end }}
+        - name: SEND_EVENTS
+          value: {{ if $sendEvents }}"true"{{ else }}"false"{{ end }}
+        - name: STRICT
+          value: {{ if $strict }}"true"{{ else }}"false"{{ end }}
+        - name: NO_AUTHENTICATION
+          value: {{ if .Values.firstRunNoAuthentication }}"true"{{ else }}"false"{{ end }}
+        - name: INGESTION_REQUIRES_AUTH
+          value: {{ if .Values.firstRunRequireAuthenticationForHttpIngestion }}"true"{{ else }}"false"{{ end }}
+{{- if .Values.gelf.enabled }}
+        - name: GELF_PORT
+          value: {{ .Values.gelf.service.port | quote }}
+        - name: GELF_PROTOCOL
+          value: {{ .Values.gelf.service.protocol | lower | quote }}
+{{- end }}
+{{- if .Values.syslog.enabled }}
+        - name: SYSLOG_PORT
+          value: {{ .Values.syslog.service.port | quote }}
+{{- end }}
+{{- if and $api $strict (not .Values.firstRunNoAuthentication) (or .Values.firstRunAdminPassword .Values.firstRunAdminPasswordSecret) }}
+        - name: ADMIN_USERNAME
+          value: {{ default "admin" .Values.firstRunAdminUsername | quote }}
+        - name: ADMIN_PASSWORD
+{{- if .Values.firstRunAdminPassword }}
+          value: {{ .Values.firstRunAdminPassword | quote }}
+{{- else }}
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.firstRunAdminPasswordSecret.name | quote }}
+              key: {{ .Values.firstRunAdminPasswordSecret.key | quote }}
+{{- end }}
+{{- end }}
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          set -u
+          ui="http://${SEQ_HOST}:${UI_PORT}"
+          ingestion="http://${SEQ_HOST}:${INGESTION_PORT}"
+          failures=0
+
+          pass() { echo "PASS: $*"; }
+          fail() { echo "FAIL: $*"; failures=$((failures + 1)); }
+          skip() { echo "SKIP: $*"; }
+          # Prints the HTTP status code, or 000 if no response was received.
+          status() { curl -sS -o /dev/null -w '%{http_code}' --max-time 10 --retry 5 --retry-connrefused --retry-delay 2 "$@" || true; }
+
+          # Health checks. These only read Seq's health status and never call the API.
+          code=$(status "${ui}/health")
+          [ "$code" = "200" ] && pass "UI port: Seq reports healthy" || fail "UI port: GET /health returned $code, expected 200"
+
+          # The ingestion port doesn't serve /health, so any HTTP response shows Seq is listening.
+          code=$(status "${ingestion}/health")
+          [ "$code" != "000" ] && pass "ingestion port: Seq answers HTTP" || fail "ingestion port: no HTTP response"
+
+          if [ -n "${GELF_PORT:-}" ]; then
+            if [ "$GELF_PROTOCOL" = "tcp" ]; then
+              nc -z -w 5 "$SEQ_HOST" "$GELF_PORT" && pass "GELF port accepts TCP connections" \
+                || fail "GELF port: could not connect over TCP"
+            elif [ "$SEND_EVENTS" != "true" ]; then
+              skip "GELF over UDP can only be checked by sending an event (tests.sendEvents)"
+            fi
+          fi
+          if [ -n "${SYSLOG_PORT:-}" ] && [ "$SEND_EVENTS" != "true" ]; then
+            skip "syslog over UDP can only be checked by sending an event (tests.sendEvents)"
+          fi
+
+          # API checks (tests.api). These call Seq's API but store nothing.
+          if [ "$CHECK_API" = "true" ]; then
+            code=$(status "${ui}/api")
+            [ "$code" = "200" ] && pass "UI port serves the API" || fail "UI port: GET /api returned $code, expected 200"
+
+            # The ingestion port must only expose the ingestion endpoints, not the full API.
+            code=$(status "${ingestion}/api/events")
+            [ "$code" = "404" ] && pass "ingestion port does not expose the query API" \
+              || fail "ingestion port: GET /api/events returned $code, expected 404"
+
+            # An empty batch is accepted (or rejected for lack of an API key) without storing anything.
+            code=$(status -H "Content-Type: application/vnd.serilog.clef" --data-raw "" "${ingestion}/api/events/raw")
+            if [ "$STRICT" = "true" ] && [ "$INGESTION_REQUIRES_AUTH" = "true" ]; then
+              [ "$code" = "401" ] && pass "ingestion without an API key is rejected" \
+                || fail "ingestion without an API key returned $code, expected 401"
+            elif [ "$STRICT" = "true" ]; then
+              [ "$code" = "201" ] && pass "ingestion endpoint accepts batches without an API key" \
+                || fail "ingestion: POST /api/events/raw returned $code, expected 201"
+            else
+              # Seq's settings may have changed since first run, so either answer shows Seq is serving.
+              case "$code" in
+                201|401) pass "ingestion endpoint is served by Seq ($code)" ;;
+                *) fail "ingestion: POST /api/events/raw returned $code, expected 201 or 401" ;;
+              esac
+            fi
+
+            if [ -n "${ADMIN_PASSWORD:-}" ]; then
+              escaped=$(printf '%s' "$ADMIN_PASSWORD" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
+              body=$(curl -sS --max-time 10 -H "Content-Type: application/json" \
+                --data-raw "{\"Username\":\"${ADMIN_USERNAME}\",\"Password\":\"${escaped}\"}" \
+                -w '\n%{http_code}' "${ui}/api/users/login" || true)
+              # A fresh install asks for a password change on first login, which still proves the
+              # password was accepted.
+              case "$body" in
+                *'"MustChangePassword":true'*|*200) pass "admin can log in with the configured password" ;;
+                *) fail "admin login failed: $(echo "$body" | tr '\n' ' ')" ;;
+              esac
+            fi
+          else
+            skip "API checks are off (tests.api)"
+          fi
+
+          # Test events (tests.sendEvents). These are stored in Seq like any other event.
+          if [ "$SEND_EVENTS" = "true" ]; then
+            marker="helmtest$(date +%s)$$"
+            now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+            sources=""
+
+            if [ "$CHECK_API" = "true" ] && [ "$INGESTION_REQUIRES_AUTH" = "true" ]; then
+              skip "the ingestion API requires an API key, so no event was sent to it"
+            elif [ "$CHECK_API" = "true" ]; then
+              code=$(status -H "Content-Type: application/vnd.serilog.clef" \
+                --data-raw "{\"@t\":\"${now}\",\"@mt\":\"helm test direct ${marker}-direct\"}" \
+                "${ingestion}/api/events/raw")
+              if [ "$code" = "201" ]; then
+                pass "sent an event to the ingestion API"; sources="direct"
+              elif [ "$code" = "401" ] && [ "$STRICT" != "true" ]; then
+                skip "the ingestion API requires an API key, so no event was sent to it"
+              else
+                fail "ingestion: POST /api/events/raw returned $code, expected 201"
+              fi
+            fi
+
+            if [ -n "${GELF_PORT:-}" ]; then
+              msg="{\"version\":\"1.1\",\"host\":\"helm-test\",\"short_message\":\"helm test gelf ${marker}-gelf\"}"
+              if [ "$GELF_PROTOCOL" = "udp" ]; then
+                printf '%s' "$msg" | nc -u -w 2 "$SEQ_HOST" "$GELF_PORT"
+              else
+                printf '%s\0' "$msg" | nc -w 2 "$SEQ_HOST" "$GELF_PORT"
+              fi
+              [ $? -eq 0 ] && { pass "sent a GELF event over $GELF_PROTOCOL"; sources="$sources gelf"; } \
+                || fail "could not send a GELF event over $GELF_PROTOCOL"
+            fi
+
+            if [ -n "${SYSLOG_PORT:-}" ]; then
+              printf '<14>1 %s helm-test helm-test - - - helm test syslog %s-syslog' "$now" "$marker" \
+                | nc -u -w 2 "$SEQ_HOST" "$SYSLOG_PORT"
+              [ $? -eq 0 ] && { pass "sent a syslog event"; sources="$sources syslog"; } \
+                || fail "could not send a syslog event"
+            fi
+
+            # Querying for the events needs the API, and a Seq that allows anonymous queries.
+            if [ "$CHECK_API" = "true" ] && [ "$STRICT" = "true" ] && [ "$NO_AUTHENTICATION" = "true" ]; then
+              for source in $sources; do
+                found=false
+                i=0
+                while [ $i -lt 30 ]; do
+                  if curl -sS --max-time 10 -G "${ui}/api/events" \
+                      --data-urlencode "filter=@Message like '%${marker}-${source}%'" --data-urlencode "count=1" \
+                      | grep -q "${marker}-${source}"; then
+                    found=true; break
+                  fi
+                  i=$((i + 1)); sleep 1
+                done
+                [ "$found" = "true" ] && pass "$source event arrived in Seq" \
+                  || fail "$source event did not arrive in Seq within 30s"
+              done
+            else
+              skip "checking that events arrived needs tests.api, tests.checkFirstRunSettings and firstRunNoAuthentication"
+            fi
+          else
+            skip "sending test events is off (tests.sendEvents)"
+          fi
+
+          if [ $failures -gt 0 ]; then
+            echo "$failures check(s) failed"
+            exit 1
+          fi
+          echo "All checks passed"
+{{- end }}

@@ -1,0 +1,6 @@
+firstRunAdminPassword: "ci-Passw0rd"
+ui:
+  ingress:
+    enabled: true
+    hosts:
+      - "*.seq.example.com"

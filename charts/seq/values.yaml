@@ -229,6 +229,28 @@ startupProbe:
   failureThreshold: 30
   periodSeconds: 10
 
+## The pod run by `helm test`. By default it only checks Seq's /health endpoint and that each
+## enabled port accepts connections: it doesn't call Seq's API or write anything to Seq.
+tests:
+  enabled: true
+  image:
+    repository: curlimages/curl
+    tag: "8.24.0"
+    pullPolicy: IfNotPresent
+  # Also call Seq's API: check that the API is served on the UI port but not on the ingestion
+  # port, and that the ingestion endpoint answers. This stores nothing in Seq.
+  api: false
+  # Also send a test event through the ingestion API (if `api` is on) and through each enabled
+  # GELF or syslog input. These events are stored in Seq like any other, so only turn this on
+  # for deployments you're testing.
+  sendEvents: false
+  # Also check that the first-run settings took effect: that the admin password can log in
+  # (needs `api`), that ingestion authentication is enforced as configured (needs `api`), and,
+  # with firstRunNoAuthentication, that test events arrive in Seq (needs `api` and `sendEvents`).
+  # Seq only applies first-run settings when it initializes its storage, so only turn this on
+  # for fresh installs, such as in CI.
+  checkFirstRunSettings: false
+
 # Additional volumes to mount on the Seq container
 # These can be used to mount init scripts and certificates
 extraVolumes: []
