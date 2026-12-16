@@ -1,7 +1,7 @@
 apiVersion: v1
 name: seq
-version: "2026.1.1"
-appVersion: "2026.1"
+version: "2026.2.1"
+appVersion: "2026.2"
 description: Seq is the easiest way for development teams to capture, search and visualize structured logs, traces, and metrics
 keywords:
 - seq
